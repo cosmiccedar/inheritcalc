@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Inheritance Calculator</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: sans-serif;
+      margin: 2em;
+      background: #f9f9f9;
+      color: #333;
+    }
+    h1 {
+      text-align: center;
+    }
+    .section {
+      margin-bottom: 2em;
+      padding: 1em;
+      background: #fff;
+      border-radius: 6px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    label {
+      display: block;
+      margin: 0.5em 0 0.2em;
+    }
+    input {
+      padding: 0.4em;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .heir {
+      margin-bottom: 1em;
+      padding-bottom: 1em;
+      border-bottom: 1px solid #ddd;
+    }
+    button {
+      margin-top: 1em;
+      padding: 0.6em 1em;
+      font-size: 1em;
+      cursor: pointer;
+    }
+    #results {
+      font-weight: bold;
+      white-space: pre-wrap;
+    }
+    canvas {
+      max-width: 500px;
+      margin: auto;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Inheritance Calculator</h1>
+
+  <div class="section" id="estateholder-section">
+    <h2>Estateholder</h2>
+    <label for="wealth">Wealth ($)</label>
+    <input type="number" id="wealth" placeholder="e.g. 1000000">
+  </div>
+
+  <div class="section" id="heirs-section">
+    <h2>Heirs</h2>
+    <div id="heir-list"></div>
+    <button onclick="addHeir()">+ Add Heir</button>
+    <button onclick="removeHeir()">- Remove Heir</button>
+  </div>
+
+  <div class="section">
+    <h2>Taxes & Fees</h2>
+    <label for="tax">Tax Rate (%)</label>
+    <input type="number" id="tax" placeholder="e.g. 20">
+    <label for="fees">Estate Fees ($)</label>
+    <input type="number" id="fees" placeholder="e.g. 5000">
+  </div>
+
+  <div class="section">
+    <button onclick="simulateDeath()">💀 Die</button>
+    <div id="results"></div>
+  </div>
+
+  <div class="section">
+    <h2>Inheritance Distribution</h2>
+    <canvas id="chartCanvas"></canvas>
+  </div>
+
+  <script>
+    let heirCount = 0;
+    let chart = null;
+
+    function addHeir() {
+      const heirList = document.getElementById("heir-list");
+      const heirDiv = document.createElement("div");
+      heirDiv.className = "heir";
+      heirDiv.id = "heir-" + heirCount;
+      heirDiv.innerHTML = `
+        <label>Heir ${heirCount + 1} Name</label>
+        <input type="text" id="heir-name-${heirCount}" placeholder="Heir name">
+
+        <label>Heir ${heirCount + 1} Share (%)</label>
+        <input type="number" id="heir-share-${heirCount}" placeholder="Leave blank for equal split">
+      `;
+      heirList.appendChild(heirDiv);
+      heirCount++;
+    }
+
+    function removeHeir() {
+      if (heirCount > 0) {
+        heirCount--;
+        const heirDiv = document.getElementById("heir-" + heirCount);
+        heirDiv.remove();
+      }
+    }
+
+    function simulateDeath() {
+      const wealth = parseFloat(document.getElementById("wealth").value) || 0;
+      const tax = parseFloat(document.getElementById("tax").value) || 0;
+      const fees = parseFloat(document.getElementById("fees").value) || 0;
+
+      let result = "";
+
+      if (wealth <= 0) {
+        result = "Please enter a valid estateholder wealth.";
+        document.getElementById("results").innerText = result;
+        return;
+      }
+
+      if (heirCount === 0) {
+        result = "Add at least one heir to distribute inheritance.";
+        document.getElementById("results").innerText = result;
+        return;
+      }
+
+      const taxedAmount = wealth * (tax / 100);
+      const remaining = wealth - taxedAmount - fees;
+
+      let shares = [];
+      let totalSpecifiedShare = 0;
+      let unspecifiedShareCount = 0;
+
+      for (let i = 0; i < heirCount; i++) {
+        const shareInput = document.getElementById(`heir-share-${i}`);
+        const shareValue = parseFloat(shareInput.value);
+
+        if (!isNaN(shareValue)) {
+          shares.push({ index: i, percent: shareValue });
+          totalSpecifiedShare += shareValue;
+        } else {
+          shares.push({ index: i, percent: null });
+          unspecifiedShareCount++;
+        }
+      }
+
+      if (totalSpecifiedShare > 100) {
+        document.getElementById("results").innerText = "Heir percentages add up to more than 100%. Please fix.";
+        return;
+      }
+
+      const leftoverPercent = 100 - totalSpecifiedShare;
+      const equalShare = unspecifiedShareCount > 0 ? leftoverPercent / unspecifiedShareCount : 0;
+
+      result += `Estateholder died with $${wealth.toLocaleString()}\n`;
+      result += `Tax: $${taxedAmount.toLocaleString()} (${tax}%)\n`;
+      result += `Estate Fees: $${fees.toLocaleString()}\n`;
+      result += `Remaining: $${remaining.toLocaleString()}\n\n`;
+
+      let chartLabels = ["Tax", "Fees"];
+      let chartData = [taxedAmount, fees];
+      let chartColors = ["#e74c3c", "#95a5a6"];
+
+      for (let i = 0; i < heirCount; i++) {
+        const name = document.getElementById(`heir-name-${i}`).value || `Heir ${i + 1}`;
+        const percent = shares[i].percent !== null ? shares[i].percent : equalShare;
+        const amount = remaining * (percent / 100);
+
+        result += `${name} receives ${percent.toFixed(2)}% → $${amount.toLocaleString()}\n`;
+
+        chartLabels.push(name);
+        chartData.push(amount);
+        chartColors.push(getRandomColor());
+      }
+
+      document.getElementById("results").innerText = result;
+      drawChart(chartLabels, chartData, chartColors);
+    }
+
+    function drawChart(labels, data, colors) {
+      if (chart) {
+        chart.destroy();
+      }
+      const ctx = document.getElementById("chartCanvas").getContext("2d");
+      chart = new Chart(ctx, {
+        type: 'pie',
+        data: {
+          labels: labels,
+          datasets: [{
+            data: data,
+            backgroundColor: colors
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: {
+              position: 'bottom'
+            }
+          }
+        }
+      });
+    }
+
+    function getRandomColor() {
+      const letters = '0123456789ABCDEF';
+      let color = '#';
+      for (let i = 0; i < 6; i++) {
+        color += letters[Math.floor(Math.random() * 16)];
+      }
+      return color;
+    }
+
+    // Start with two heirs
+    addHeir();
+    addHeir();
+  </script>
+
+</body>
+</html>
